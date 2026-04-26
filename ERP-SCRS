@@ -1,0 +1,255 @@
+import pandas as pd
+import os
+
+# ---------- FILE INITIALIZATION ----------
+def init_files():
+    if not os.path.exists("students.csv"):
+        df = pd.DataFrame(columns=["id", "name", "completed_courses"])
+        df.to_csv("students.csv", index=False)
+
+    if not os.path.exists("courses.csv"):
+        df = pd.DataFrame(columns=[
+            "id", "name", "credits", "capacity",
+            "enrolled", "day", "slot", "prereq"
+        ])
+        df.to_csv("courses.csv", index=False)
+
+    if not os.path.exists("registrations.csv"):
+        df = pd.DataFrame(columns=["student_id", "course_id"])
+        df.to_csv("regis1trations.csv", index=False)
+
+
+# ---------- LOAD & SAVE ----------
+def load_data():
+    students = pd.read_csv("students.csv")
+    courses = pd.read_csv("courses.csv")
+    regs = pd.read_csv("registrations.csv")
+    return students, courses, regs
+
+
+def save_data(students, courses, regs):
+    students.to_csv("students.csv", index=False)
+    courses.to_csv("courses.csv", index=False)
+    regs.to_csv("registrations.csv", index=False)
+
+
+# ---------- STUDENT MODULE ----------
+def register_student(students):
+    try:
+        sid = int(input("Enter Student ID: "))
+        if sid in students["id"].values:
+            print("ID already exists")
+            return students
+
+        name = input("Enter Name: ")
+        completed = input("Completed courses (comma separated): ")
+
+        students.loc[len(students)] = [sid, name, completed]
+        print("Registered Successfully")
+
+    except:
+        print("Invalid input")
+
+    return students
+
+
+def login_student(students):
+    try:
+        sid = int(input("Enter Student ID: "))
+        if sid in students["id"].values:
+            print("Login Successful")
+            return sid
+        else:
+            print("Student not found")
+            return None
+    except:
+        print("Invalid input")
+        return None
+
+
+# ---------- COURSE MODULE ----------
+def add_course(courses):
+    try:
+        cid = int(input("Course ID: "))
+        if cid in courses["id"].values:
+            print("Course already exists")
+            return courses
+
+        name = input("Course Name: ")
+        credits = int(input("Credits: "))
+        capacity = int(input("Capacity: "))
+        day = input("Day (Mon/Tue/etc): ")
+        slot = input("Time Slot (1/2/3): ")
+        prereq = input("Prerequisite (or none): ")
+
+        courses.loc[len(courses)] = [
+            cid, name, credits, capacity, 0, day, slot, prereq
+        ]
+
+        print("Course Added")
+
+    except:
+        print("Invalid input")
+
+    return courses
+
+
+def view_courses(courses):
+    print("\nAvailable Courses:")
+    if courses.empty:
+        print("No courses available")
+    else:
+        print(courses.to_string(index=False))
+
+
+# ---------- VALIDATION MODULES ----------
+def check_prereq(student, course):
+    if course["prereq"].lower() == "none":
+        return True
+    return course["prereq"] in str(student["completed_courses"])
+
+
+def check_seat(course):
+    return course["enrolled"] < course["capacity"]
+
+
+def check_clash(student_id, course, regs, courses):
+    student_courses = regs[regs["student_id"] == student_id]
+
+    for _, row in student_courses.iterrows():
+        existing = courses[courses["id"] == row["course_id"]].iloc[0]
+        if existing["day"] == course["day"] and existing["slot"] == course["slot"]:
+            return False
+    return True
+
+
+# ---------- ENROLL ----------
+def enroll(student_id, students, courses, regs):
+    try:
+        cid = int(input("Enter Course ID: "))
+
+        if cid not in courses["id"].values:
+            print("Invalid Course ID")
+            return regs, courses
+
+        student = students[students["id"] == student_id].iloc[0]
+        course_index = courses[courses["id"] == cid].index[0]
+        course = courses.loc[course_index]
+
+        if not check_prereq(student, course):
+            print("Prerequisite not satisfied")
+            return regs, courses
+
+        if not check_seat(course):
+            print("Course Full")
+            return regs, courses
+
+        if not check_clash(student_id, course, regs, courses):
+            print("Timetable Clash")
+            return regs, courses
+
+        regs.loc[len(regs)] = [student_id, cid]
+        courses.at[course_index, "enrolled"] += 1
+
+        print("Enrolled Successfully")
+
+    except:
+        print("Error during enrollment")
+
+    return regs, courses
+
+
+# ---------- DROP ----------
+def drop_course(student_id, courses, regs):
+    try:
+        cid = int(input("Enter Course ID to Drop: "))
+
+        match = regs[
+            (regs["student_id"] == student_id) &
+            (regs["course_id"] == cid)
+        ]
+
+        if match.empty:
+            print("Not Enrolled")
+            return regs, courses
+
+        regs.drop(match.index, inplace=True)
+
+        course_index = courses[courses["id"] == cid].index[0]
+        courses.at[course_index, "enrolled"] -= 1
+
+        print("✅ Course Dropped")
+
+    except:
+        print("Error while dropping")
+
+    return regs, courses
+
+
+# ---------- MAIN ----------
+def main():
+    init_files()
+
+    while True:
+        students, courses, regs = load_data()
+
+        print("\n====== ERP COURSE REGISTRATION SYSTEM ======")
+        print("1. Register Student")
+        print("2. Login Student")
+        print("3. Add Course (Admin)")
+        print("4. View Courses")
+        print("5. Exit")
+
+        choice = input("Enter choice: ")
+
+        if choice == "1":
+            students = register_student(students)
+            save_data(students, courses, regs)
+
+        elif choice == "2":
+            sid = login_student(students)
+            if sid:
+                while True:
+                    print("\n--- Student Menu ---")
+                    print("1. View Courses")
+                    print("2. Enroll")
+                    print("3. Drop Course")
+                    print("4. Logout")
+
+                    ch = input("Enter choice: ")
+
+                    if ch == "1":
+                        view_courses(courses)
+
+                    elif ch == "2":
+                        regs, courses = enroll(sid, students, courses, regs)
+                        save_data(students, courses, regs)
+
+                    elif ch == "3":
+                        regs, courses = drop_course(sid, courses, regs)
+                        save_data(students, courses, regs)
+
+                    elif ch == "4":
+                        break
+
+                    else:
+                        print("Invalid choice")
+
+        elif choice == "3":
+            courses = add_course(courses)
+            save_data(students, courses, regs)
+
+        elif choice == "4":
+            view_courses(courses)
+
+        elif choice == "5":
+            print("Exiting...")
+            break
+
+        else:
+            print("Invalid choice")
+
+
+# ---------- RUN ----------
+if __name__ == "__main__":
+    main()
